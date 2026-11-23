@@ -1,4 +1,4 @@
-package com.tienda.users.service;
+package com.tienda.users.test.service;
 
 import com.tienda.users.dto.UserRequest;
 import com.tienda.users.dto.UserResponse;
@@ -6,6 +6,7 @@ import com.tienda.users.entity.User;
 import com.tienda.users.exception.ConflictException;
 import com.tienda.users.exception.ResourceNotFoundException;
 import com.tienda.users.repository.UserRepository;
+import com.tienda.users.service.UserService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
