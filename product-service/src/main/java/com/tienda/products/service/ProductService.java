@@ -1,5 +1,6 @@
 package com.tienda.products.service;
 
+import com.tienda.products.exception.ResourceNotFoundException;
 import com.tienda.products.dto.ProductRequest;
 import com.tienda.products.dto.ProductResponse;
 import com.tienda.products.entity.Product;
@@ -29,25 +30,11 @@ public class ProductService {
     }
 
     public ProductResponse findById(Long id) {
-        Product product = productRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Producto no encontrado: " + id));
-        return ProductResponse.from(product);
-    }
-
-    public ProductResponse create(ProductRequest dto) {
-        Product product = new Product();
-        product.setNombre(dto.getNombre());
-        product.setDescripcion(dto.getDescripcion());
-        product.setPrecio(dto.getPrecio());
-        product.setStock(dto.getStock());
-        product.setCategoria(dto.getCategoria());
-
-        return ProductResponse.from(productRepository.save(product));
+        return ProductResponse.from(buscarPorId(id));
     }
 
     public ProductResponse update(Long id, ProductRequest dto) {
-        Product product = productRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Producto no encontrado: " + id));
+        Product product = buscarPorId(id);
 
         product.setNombre(dto.getNombre());
         product.setDescripcion(dto.getDescripcion());
@@ -60,8 +47,13 @@ public class ProductService {
 
     public void delete(Long id) {
         if (!productRepository.existsById(id)) {
-            throw new RuntimeException("Producto no encontrado: " + id);
+            throw new ResourceNotFoundException("Producto no encontrado: " + id);
         }
         productRepository.deleteById(id);
+    }
+
+    private Product buscarPorId(Long id) {
+        return productRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Producto no encontrado: " + id));
     }
 }
