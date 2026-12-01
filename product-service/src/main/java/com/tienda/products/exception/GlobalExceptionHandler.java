@@ -34,6 +34,11 @@ public class GlobalExceptionHandler {
         return responder(HttpStatus.BAD_REQUEST, "El cuerpo de la petición no es válido");
     }
 
+    @ExceptionHandler(InvalidRequestException.class)
+    public ResponseEntity<ApiError> handleInvalidRequest(InvalidRequestException ex) {
+        return responder(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiError> handleTipoIncorrecto(MethodArgumentTypeMismatchException ex) {
         return responder(HttpStatus.BAD_REQUEST, "Parámetro con formato incorrecto: " + ex.getName());

@@ -20,6 +20,10 @@ spring:
   sql:
     init:
       mode: always
+  data:
+    web:
+      pageable:
+        max-page-size: 50  # si piden size=1000 se recorta a 50
 
 eureka:
   client:
