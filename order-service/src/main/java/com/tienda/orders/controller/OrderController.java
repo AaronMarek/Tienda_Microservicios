@@ -19,9 +19,10 @@ public class OrderController {
     private final OrderService orderService;
 
     @GetMapping("/usuario/{idUsuario}")
-    public List<OrderResponse> getByUsuario(@PathVariable Long idUsuario) {
-        return orderService.findByUsuario(idUsuario);
+    public List<OrderResponse> getByUser(@PathVariable Long idUsuario) {
+        return orderService.findByUser(idUsuario);
     }
+
 
     @GetMapping("/{id}")
     public OrderResponse getById(@PathVariable Long id) {
@@ -34,7 +35,7 @@ public class OrderController {
     }
 
     @PatchMapping("/{id}/estado")
-    public OrderResponse cambiarEstado(@PathVariable Long id, @RequestParam String estado) {
-        return orderService.cambiarEstado(id, estado);
+    public OrderResponse changeStatus(@PathVariable Long id, @RequestParam String estado) {
+        return orderService.changeStatus(id, estado);
     }
 }

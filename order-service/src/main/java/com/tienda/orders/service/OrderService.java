@@ -8,14 +8,19 @@ import com.tienda.orders.dto.OrderRequest;
 import com.tienda.orders.dto.OrderResponse;
 import com.tienda.orders.entity.Order;
 import com.tienda.orders.entity.OrderLine;
+import com.tienda.orders.exception.ConflictException;
+import com.tienda.orders.exception.InvalidRequestException;
+import com.tienda.orders.exception.ResourceNotFoundException;
+import com.tienda.orders.exception.ServiceUnavailableException;
 import com.tienda.orders.repository.OrderRepository;
 import feign.FeignException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.util.ArrayList;
 import java.util.List;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class OrderService {
@@ -24,68 +29,95 @@ public class OrderService {
     private final UserClient userClient;
     private final ProductClient productClient;
 
-    public List<OrderResponse> findByUsuario(Long idUsuario) {
-        return orderRepository.findByIdUsuario(idUsuario)
+    public List<OrderResponse> findByUser(Long userId) {
+        return orderRepository.findByIdUsuario(userId)
                 .stream()
                 .map(OrderResponse::from)
                 .toList();
     }
 
     public OrderResponse findById(Long id) {
-        Order order = orderRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Pedido no encontrado: " + id));
-        return OrderResponse.from(order);
+        return OrderResponse.from(findOrThrow(id));
     }
 
     public OrderResponse create(OrderRequest dto) {
-        // Validar que el usuario existe en user-service
-        try {
-            userClient.getUserById(dto.getIdUsuario());
-        } catch (FeignException.NotFound e) {
-            throw new RuntimeException("Usuario no encontrado: " + dto.getIdUsuario());
-        }
+        log.info("Creando pedido para el usuario {} con {} líneas",
+                dto.getIdUsuario(), dto.getLineas().size());
 
-        // Construir las líneas validando cada producto
-        List<OrderLine> lineas = new ArrayList<>();
-        for (OrderLineRequest lineaDto : dto.getLineas()) {
-            Product producto;
-            try {
-                producto = productClient.getProductById(lineaDto.getIdProducto());
-            } catch (FeignException.NotFound e) {
-                throw new RuntimeException("Producto no encontrado: " + lineaDto.getIdProducto());
-            }
-
-            if (producto.getStock() < lineaDto.getCantidad()) {
-                throw new RuntimeException("Stock insuficiente para el producto: " + producto.getNombre());
-            }
-
-            OrderLine linea = new OrderLine();
-            linea.setIdProducto(producto.getId());
-            linea.setCantidad(lineaDto.getCantidad());
-            // Guardamos el precio actual del producto en el pedido
-            linea.setPrecioUnitario(producto.getPrecio());
-            lineas.add(linea);
-        }
+        checkUserExists(dto.getIdUsuario());
 
         Order order = new Order();
         order.setIdUsuario(dto.getIdUsuario());
-        // Asignamos el pedido a cada línea para que JPA gestione la relación
-        lineas.forEach(l -> l.setOrder(order));
-        order.setLineas(lineas);
+        for (OrderLineRequest lineDto : dto.getLineas()) {
+            order.addLine(buildLine(lineDto));
+        }
 
+        Order saved = orderRepository.save(order);
+        log.info("Pedido {} creado", saved.getId());
+        return OrderResponse.from(saved);
+    }
+
+    public OrderResponse changeStatus(Long id, String newStatus) {
+        Order order = findOrThrow(id);
+        Order.Estado status = parseStatus(newStatus);
+
+        // Un pedido cancelado no puede volver a activarse
+        if (order.getEstado() == Order.Estado.CANCELADO) {
+            throw new ConflictException("El pedido " + id + " está cancelado y no se puede modificar");
+        }
+
+        log.info("Pedido {}: {} -> {}", id, order.getEstado(), status);
+        order.setEstado(status);
         return OrderResponse.from(orderRepository.save(order));
     }
 
-    public OrderResponse cambiarEstado(Long id, String nuevoEstado) {
-        Order order = orderRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Pedido no encontrado: " + id));
+    private Order findOrThrow(Long id) {
+        return orderRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado: " + id));
+    }
 
+    private void checkUserExists(Long userId) {
         try {
-            order.setEstado(Order.Estado.valueOf(nuevoEstado.toUpperCase()));
-        } catch (IllegalArgumentException e) {
-            throw new RuntimeException("Estado inválido: " + nuevoEstado);
+            userClient.getUserById(userId);
+        } catch (FeignException.NotFound e) {
+            throw new ResourceNotFoundException("Usuario no encontrado: " + userId);
+        } catch (FeignException e) {
+            log.error("user-service no responde: {}", e.getMessage());
+            throw new ServiceUnavailableException("No se pudo comprobar el usuario, inténtalo más tarde");
+        }
+    }
+
+    private OrderLine buildLine(OrderLineRequest lineDto) {
+        Product product = fetchProduct(lineDto.getIdProducto());
+
+        if (product.getStock() < lineDto.getCantidad()) {
+            throw new ConflictException("Stock insuficiente para el producto: " + product.getNombre());
         }
 
-        return OrderResponse.from(orderRepository.save(order));
+        OrderLine line = new OrderLine();
+        line.setIdProducto(product.getId());
+        line.setCantidad(lineDto.getCantidad());
+        // Precio fijo en el momento del pedido
+        line.setPrecioUnitario(product.getPrecio());
+        return line;
+    }
+
+    private Product fetchProduct(Long productId) {
+        try {
+            return productClient.getProductById(productId);
+        } catch (FeignException.NotFound e) {
+            throw new ResourceNotFoundException("Producto no encontrado: " + productId);
+        } catch (FeignException e) {
+            log.error("product-service no responde: {}", e.getMessage());
+            throw new ServiceUnavailableException("No se pudo consultar el catálogo, inténtalo más tarde");
+        }
+    }
+
+    private Order.Estado parseStatus(String text) {
+        try {
+            return Order.Estado.valueOf(text.toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new InvalidRequestException("Estado inválido: " + text);
+        }
     }
 }
