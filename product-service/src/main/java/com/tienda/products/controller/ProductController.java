@@ -4,6 +4,8 @@ import com.tienda.products.dto.PageResponse;
 import com.tienda.products.dto.ProductRequest;
 import com.tienda.products.dto.ProductResponse;
 import com.tienda.products.service.ProductService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 
 
 
+@Tag(name = "Products", description = "Catálogo de productos")
 @RestController
 @RequestMapping("/api/products")
 @RequiredArgsConstructor
@@ -21,6 +24,7 @@ public class ProductController {
 
     private final ProductService productService;
 
+    @Operation(summary = "Lista productos con paginación y filtros opcionales")
     @GetMapping
     public PageResponse<ProductResponse> list(
             @RequestParam(required = false) String categoria,
