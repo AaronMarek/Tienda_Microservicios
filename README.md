@@ -272,6 +272,24 @@ tienda-microservicios/
 └── README.md
 ```
 
+## Tests
+
+Cada servicio se prueba por separado. No necesitan PostgreSQL ni Eureka levantados.
+
+```bash
+cd user-service
+mvn test
+
+cd ../product-service
+mvn test
+
+cd ../order-service
+mvn test
+```
+
+- Tests unitarios con JUnit 5 y Mockito en los tres servicios.
+- Test de integración en user-service (registro y login) con H2 en memoria y perfil `test`.
+
 ## Notas
 
 - El secreto JWT y las contraseñas de la base de datos que aparecen en los ficheros de configuración son solo para desarrollo. En un entorno real irían en variables de entorno o en un gestor de secretos.
@@ -283,5 +301,5 @@ tienda-microservicios/
 - [x] Fase 2: endpoints REST y creación de pedidos con validación
 - [x] Fase 3: registro, login y JWT
 - [x] Fase 4: PostgreSQL, datos de ejemplo y Docker Compose
-- [ ] Fase 5: tests y refactorización
+- [x] Fase 5: tests y refactorización
 - [ ] Fase 6: documentación final y Swagger
