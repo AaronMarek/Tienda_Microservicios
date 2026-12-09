@@ -3,6 +3,8 @@ package com.tienda.orders.controller;
 import com.tienda.orders.dto.OrderRequest;
 import com.tienda.orders.dto.OrderResponse;
 import com.tienda.orders.service.OrderService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -11,6 +13,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+@Tag(name = "Orders", description = "Creación y consulta de pedidos")
 @RestController
 @RequestMapping("/api/orders")
 @RequiredArgsConstructor
@@ -34,6 +37,7 @@ public class OrderController {
         return ResponseEntity.status(HttpStatus.CREATED).body(orderService.create(dto));
     }
 
+    @Operation(summary = "Cambia el estado del pedido (CREADO, PAGADO, ENVIADO, CANCELADO)")
     @PatchMapping("/{id}/estado")
     public OrderResponse changeStatus(@PathVariable Long id, @RequestParam String estado) {
         return orderService.changeStatus(id, estado);
