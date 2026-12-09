@@ -4,12 +4,14 @@ import com.tienda.users.dto.AuthRequest;
 import com.tienda.users.dto.AuthResponse;
 import com.tienda.users.dto.UserRequest;
 import com.tienda.users.service.AuthService;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+@Tag(name = "Auth", description = "Registro y login (rutas públicas)")
 @RestController
 @RequestMapping("/api/auth")
 @RequiredArgsConstructor
