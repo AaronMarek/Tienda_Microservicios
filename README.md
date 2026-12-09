@@ -6,32 +6,30 @@ Tienda online con arquitectura de microservicios en Java 17 y Spring Boot 3.2. S
 
 ## Arquitectura
 
-```
-                    Cliente (Postman / frontend)
-                              |
-                              v
-                  +-----------------------+
-                  |      api-gateway      |  :8080
-                  |  valida el token JWT  |
-                  +-----------------------+
-                              |
-          +-------------------+-------------------+
-          |                   |                   |
-          v                   v                   v
-   +-------------+    +----------------+    +-------------+
-   | user-service|    | product-service|    | order-service|
-   |    :8081    |    |      :8082     |    |    :8083     |
-   +-------------+    +----------------+    +-------------+
-          |                   |                   |
-          v                   v                   v
-   tienda_users        tienda_products       tienda_orders
-                       (PostgreSQL)
-
-   Todos los servicios se registran en eureka-server (:8761).
-   order-service consulta a user-service y product-service con Feign.
+```mermaid
+flowchart LR
+    client([Cliente]) -->|HTTP + JWT| gateway[api-gateway :8080]
+    gateway --> users[user-service :8081]
+    gateway --> products[product-service :8082]
+    gateway --> orders[order-service :8083]
+    orders -.->|Feign| users
+    orders -.->|Feign| products
+    users --> dbu[(tienda_users)]
+    products --> dbp[(tienda_products)]
+    orders --> dbo[(tienda_orders)]
 ```
 
-Cada servicio tiene su propia base de datos y no comparten tablas.
+- Todas las peticiones entran por el **gateway**, que valida el token JWT antes de enrutarlas.
+- Todos los servicios se registran en **eureka-server** (:8761) y el gateway los localiza por nombre.
+- Cada microservicio tiene **su propia base de datos** y no comparten tablas. Los tres usan la misma instancia de PostgreSQL, pero con bases separadas.
+- Cuando se crea un pedido, **order-service** consulta con Feign a user-service (¿existe el usuario?) y a product-service (¿existe el producto y hay stock?).
+
+### Flujo de autenticación
+
+1. El cliente llama a `POST /api/auth/register` o `POST /api/auth/login`. Estas rutas son públicas.
+2. user-service comprueba las credenciales (contraseñas guardadas con BCrypt) y devuelve un token JWT con el email y el rol.
+3. El cliente envía el token en cada petición: `Authorization: Bearer <token>`.
+4. El gateway valida la firma y la caducidad. Si el token falta o no es válido, responde `401` sin que la petición llegue al microservicio.
 
 ## Microservicios
 
@@ -40,7 +38,7 @@ Cada servicio tiene su propia base de datos y no comparten tablas.
 | eureka-server   | 8761   | Registro y descubrimiento de servicios       |
 | api-gateway     | 8080   | Punto de entrada único, valida el JWT        |
 | user-service    | 8081   | Usuarios, registro y login                   |
-| product-service | 8082   | Catálogo de productos                        |
+| product-service | 8082   | Catálogo de productos con paginación         |
 | order-service   | 8083   | Pedidos (valida usuario, producto y stock)   |
 
 ## Tecnologías
@@ -49,19 +47,9 @@ Cada servicio tiene su propia base de datos y no comparten tablas.
 - Spring Cloud (Gateway, Eureka, OpenFeign)
 - Spring Data JPA y PostgreSQL 15
 - Spring Security (BCrypt) y JWT (jjwt 0.12)
+- springdoc-openapi (Swagger UI)
+- JUnit 5, Mockito y H2 para los tests
 - Docker y Docker Compose
-
----
-
-## Requisitos
-
-Para arrancar con Docker:
-- Docker Desktop
-
-Para arrancar en local sin Docker:
-- JDK 17 o superior
-- Maven 3.8 o superior (o usar IntelliJ)
-- PostgreSQL 15 o superior
 
 ---
 
@@ -69,15 +57,13 @@ Para arrancar en local sin Docker:
 
 ### Opción A: Docker Compose (recomendada)
 
-Desde la raíz del proyecto:
+Solo necesitas Docker Desktop. Desde la raíz del proyecto:
 
 ```bash
 docker-compose up --build
 ```
 
-La primera vez tarda varios minutos porque Maven descarga las dependencias dentro de los contenedores. Las siguientes veces es mucho más rápido.
-
-Cuando termine, comprueba que los 4 servicios aparecen registrados en Eureka:
+La primera vez tarda varios minutos porque Maven descarga las dependencias dentro de los contenedores. Cuando termine, comprueba que los servicios aparecen registrados en Eureka:
 
 ```
 http://localhost:8761
@@ -99,18 +85,18 @@ docker-compose down
 docker-compose down -v
 ```
 
-Contenedores que se levantan:
-
-| Contenedor       | Puerto | Descripción                               |
-|------------------|--------|-------------------------------------------|
-| tienda-postgres  | 5432   | PostgreSQL con las 3 bases de datos       |
-| tienda-eureka    | 8761   | Panel de Eureka                           |
-| tienda-gateway   | 8080   | Entrada de todas las peticiones           |
-| tienda-users     | 8081   | user-service                              |
-| tienda-products  | 8082   | product-service (con 5 productos de ejemplo) |
-| tienda-orders    | 8083   | order-service                             |
+| Contenedor      | Puerto | Descripción                                  |
+|-----------------|--------|----------------------------------------------|
+| tienda-postgres | 5432   | PostgreSQL con las 3 bases de datos          |
+| tienda-eureka   | 8761   | Panel de Eureka                              |
+| tienda-gateway  | 8080   | Entrada de todas las peticiones              |
+| tienda-users    | 8081   | user-service                                 |
+| tienda-products | 8082   | product-service (con 5 productos de ejemplo) |
+| tienda-orders   | 8083   | order-service                                |
 
 ### Opción B: en local, servicio a servicio
+
+Necesitas JDK 17 o superior, Maven 3.8 o superior y PostgreSQL 15 o superior.
 
 **1. Crear las bases de datos**
 
@@ -127,18 +113,18 @@ CREATE DATABASE tienda_orders   OWNER tienda;
 
 **2. Arrancar los servicios en este orden**
 
-Cada uno en su propia terminal, desde la raíz del proyecto. Espera a que cada servicio muestre `Started` antes de lanzar el siguiente grupo.
+Cada uno en su propia terminal. Espera a que cada servicio muestre `Started` antes de lanzar el siguiente grupo.
 
 ```bash
-# Terminal 1: Eureka (esperar a que arranque del todo)
+# 1. Eureka
 cd eureka-server
 mvn spring-boot:run
 
-# Terminal 2: Gateway
+# 2. Gateway
 cd api-gateway
 mvn spring-boot:run
 
-# Terminales 3, 4 y 5: los tres microservicios (el orden entre ellos da igual)
+# 3. Los tres microservicios (el orden entre ellos da igual)
 cd user-service
 mvn spring-boot:run
 
@@ -149,23 +135,27 @@ cd order-service
 mvn spring-boot:run
 ```
 
-Si usas IntelliJ, puedes arrancar cada `*Application.java` con el botón verde en el mismo orden.
+Con IntelliJ puedes arrancar cada `*Application.java` con el botón verde, en el mismo orden.
 
-**3. Comprobar que todo está registrado**
+---
 
-```
-http://localhost:8761
-```
+## Documentación de la API (Swagger)
 
-Deben aparecer `API-GATEWAY`, `USER-SERVICE`, `PRODUCT-SERVICE` y `ORDER-SERVICE` en estado UP.
+Cada microservicio publica su documentación interactiva:
+
+| Servicio        | Swagger UI                              | Especificación OpenAPI               |
+|-----------------|-----------------------------------------|--------------------------------------|
+| user-service    | http://localhost:8081/swagger-ui.html   | http://localhost:8081/v3/api-docs    |
+| product-service | http://localhost:8082/swagger-ui.html   | http://localhost:8082/v3/api-docs    |
+| order-service   | http://localhost:8083/swagger-ui.html   | http://localhost:8083/v3/api-docs    |
+
+Swagger llama directamente al servicio, sin pasar por el gateway, así que no hace falta token para probar desde ahí.
 
 ---
 
 ## API
 
-Todas las peticiones van al gateway (`http://localhost:8080`).
-
-Solo `/api/auth/**` es público. El resto de rutas necesitan la cabecera:
+Todas las peticiones van al gateway (`http://localhost:8080`). Solo `/api/auth/**` es público. El resto necesita la cabecera:
 
 ```
 Authorization: Bearer <token>
@@ -190,23 +180,46 @@ Authorization: Bearer <token>
 
 ### Productos
 
-| Método | Ruta                          | Descripción                         |
-|--------|-------------------------------|-------------------------------------|
-| GET    | /api/products                 | Lista de productos                  |
-| GET    | /api/products?categoria=X     | Filtra por categoría                |
-| GET    | /api/products/{id}            | Detalle de un producto              |
-| POST   | /api/products                 | Crear producto                      |
-| PUT    | /api/products/{id}            | Actualizar producto                 |
-| DELETE | /api/products/{id}            | Eliminar producto                   |
+| Método | Ruta                | Descripción                                                                                                  |
+|--------|---------------------|--------------------------------------------------------------------------------------------------------------|
+| GET    | /api/products       | Listado paginado. Filtros opcionales: `categoria`, `nombre`. Paginación: `page`, `size` (máx. 50), `sort`    |
+| GET    | /api/products/{id}  | Detalle de un producto                                                                                       |
+| POST   | /api/products       | Crear producto                                                                                               |
+| PUT    | /api/products/{id}  | Actualizar producto                                                                                          |
+| DELETE | /api/products/{id}  | Eliminar producto                                                                                            |
+
+Solo se puede ordenar por `id`, `nombre`, `precio`, `stock` o `categoria`.
 
 ### Pedidos
 
-| Método | Ruta                                  | Descripción                          |
-|--------|---------------------------------------|--------------------------------------|
-| POST   | /api/orders                           | Crear pedido                         |
-| GET    | /api/orders/{id}                      | Detalle de un pedido                 |
-| GET    | /api/orders/usuario/{idUsuario}       | Pedidos de un usuario                |
-| PATCH  | /api/orders/{id}/estado?estado=PAGADO | Cambiar estado (CREADO, PAGADO, ENVIADO, CANCELADO) |
+| Método | Ruta                                  | Descripción                                          |
+|--------|---------------------------------------|------------------------------------------------------|
+| POST   | /api/orders                           | Crear pedido                                         |
+| GET    | /api/orders/{id}                      | Detalle de un pedido                                 |
+| GET    | /api/orders/usuario/{idUsuario}       | Pedidos de un usuario                                |
+| PATCH  | /api/orders/{id}/estado?estado=PAGADO | Cambiar estado (CREADO, PAGADO, ENVIADO, CANCELADO)  |
+
+Un pedido en estado `CANCELADO` no se puede modificar.
+
+### Formato de los errores
+
+Todos los servicios responden a los errores con el mismo formato:
+
+```json
+{
+  "status": 404,
+  "mensaje": "Producto no encontrado: 99",
+  "timestamp": "2026-12-09T10:15:30.123"
+}
+```
+
+| Código | Cuándo                                                            |
+|--------|-------------------------------------------------------------------|
+| 400    | Datos inválidos, JSON mal formado o parámetro con formato erróneo |
+| 401    | Token ausente o inválido (gateway) o credenciales incorrectas     |
+| 404    | El recurso no existe                                              |
+| 409    | Conflicto: email repetido, stock insuficiente o pedido cancelado  |
+| 503    | Un servicio del que depende no responde                           |
 
 ---
 
@@ -230,14 +243,35 @@ curl -X POST http://localhost:8080/api/auth/login \
   -d '{"email":"aaron@tienda.com","password":"123456"}'
 ```
 
-**3. Listar productos**
+**3. Consultar el id del usuario**
 
 ```bash
-curl http://localhost:8080/api/products \
+curl http://localhost:8080/api/users \
   -H "Authorization: Bearer <token>"
 ```
 
-**4. Crear un pedido** (con el id del usuario y de un producto existente)
+**4. Listar productos filtrando y ordenando**
+
+```bash
+curl "http://localhost:8080/api/products?categoria=perifericos&sort=precio,desc&size=5" \
+  -H "Authorization: Bearer <token>"
+```
+
+Respuesta:
+
+```json
+{
+  "content": [
+    { "id": 4, "nombre": "Teclado mecanico Keychron K2", "precio": 119.99 }
+  ],
+  "page": 0,
+  "size": 5,
+  "totalElements": 2,
+  "totalPages": 1
+}
+```
+
+**5. Crear un pedido** (con el id del usuario y de un producto existente)
 
 ```bash
 curl -X POST http://localhost:8080/api/orders \
@@ -246,7 +280,7 @@ curl -X POST http://localhost:8080/api/orders \
   -d '{"idUsuario":1,"lineas":[{"idProducto":1,"cantidad":2}]}'
 ```
 
-**5. Cambiar el estado del pedido**
+**6. Cambiar el estado del pedido**
 
 ```bash
 curl -X PATCH "http://localhost:8080/api/orders/1/estado?estado=PAGADO" \
@@ -256,21 +290,6 @@ curl -X PATCH "http://localhost:8080/api/orders/1/estado?estado=PAGADO" \
 Sin token, el gateway responde `401 Unauthorized` sin que la petición llegue al microservicio.
 
 ---
-
-## Estructura del repositorio
-
-```
-tienda-microservicios/
-├── docker/
-│   └── init.sql              # crea tienda_products y tienda_orders
-├── eureka-server/
-├── api-gateway/
-├── user-service/
-├── product-service/
-├── order-service/
-├── docker-compose.yml
-└── README.md
-```
 
 ## Tests
 
@@ -290,10 +309,41 @@ mvn test
 - Tests unitarios con JUnit 5 y Mockito en los tres servicios.
 - Test de integración en user-service (registro y login) con H2 en memoria y perfil `test`.
 
-## Notas
+---
 
-- El secreto JWT y las contraseñas de la base de datos que aparecen en los ficheros de configuración son solo para desarrollo. En un entorno real irían en variables de entorno o en un gestor de secretos.
-- `ddl-auto: update` deja que Hibernate cree las tablas automáticamente. Es cómodo en desarrollo, pero en producción se usaría una herramienta de migraciones como Flyway.
+## Estructura del repositorio
+
+```
+tienda-microservicios/
+├── docker/
+│   └── init.sql              # crea tienda_products y tienda_orders
+├── eureka-server/
+├── api-gateway/
+├── user-service/
+├── product-service/
+├── order-service/
+├── docker-compose.yml
+└── README.md
+```
+
+Cada servicio sigue la misma organización en capas: `controller`, `service`, `repository`, `entity`, `dto` y `exception`.
+
+## Decisiones de diseño
+
+- **Una base de datos por servicio.** Un servicio nunca lee las tablas de otro. Si order-service necesita un dato de otro servicio, se lo pide por HTTP.
+- **El precio se guarda en la línea del pedido.** Si el producto cambia de precio, los pedidos antiguos conservan el que pagó el cliente.
+- **El gateway es el único que valida el JWT.** Los microservicios no repiten esa comprobación.
+- **Errores con excepciones propias.** Cada tipo de error tiene su excepción y un único `GlobalExceptionHandler` por servicio los convierte en respuestas HTTP.
+- **Datos de ejemplo idempotentes.** `data.sql` usa `WHERE NOT EXISTS` para no duplicar productos al reiniciar.
+
+## Limitaciones conocidas y siguientes pasos
+
+- **El stock no se descuenta al crear un pedido.** Solo se comprueba que haya suficiente. Una opción es un endpoint de descuento en product-service o un evento de "pedido creado" con RabbitMQ o Kafka.
+- **El `idUsuario` de un pedido llega en el cuerpo de la petición.** Cualquier usuario autenticado podría crear pedidos a nombre de otro. Lo correcto sería que el gateway reenviase la identidad del token y order-service la usara.
+- **El rol (USER/ADMIN) viaja en el token pero todavía no restringe ningún endpoint.**
+- **Secretos en los ficheros de configuración.** El secreto JWT y las contraseñas de la base de datos están en `application.yml` y `docker-compose.yml` solo para desarrollo. En un entorno real irían en variables de entorno o en un gestor de secretos.
+- **`ddl-auto: update`** deja que Hibernate cree las tablas. Es cómodo en desarrollo, pero en producción se usaría una herramienta de migraciones como Flyway.
+- **Los puertos de los microservicios están publicados** para poder usar Swagger. En producción solo debería ser accesible el gateway.
 
 ## Estado del proyecto
 
@@ -301,5 +351,5 @@ mvn test
 - [x] Fase 2: endpoints REST y creación de pedidos con validación
 - [x] Fase 3: registro, login y JWT
 - [x] Fase 4: PostgreSQL, datos de ejemplo y Docker Compose
-- [x] Fase 5: tests y refactorización
-- [ ] Fase 6: documentación final y Swagger
+- [x] Fase 5: tests unitarios, test de integración y refactorización
+- [x] Fase 6: documentación con Swagger y README final
